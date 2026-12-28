@@ -12,6 +12,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <Windows.h>
 #include <iostream>
 #include <string_view>
 
@@ -360,6 +361,38 @@ namespace
             liangwenpeak::time::FormatPeriodRange(october.nextRange)
                 == L"10 \u6708 8 \u65e5 09:00 - 12:00",
             "long holiday transition formatter shows the actual date");
+
+        wchar_t executable[32768]{};
+        const auto length = ::GetModuleFileNameW(nullptr, executable, 32768);
+        tests.Expect(length > 0 && length < 32768, "locate staged calendar");
+        if (length > 0 && length < 32768)
+        {
+            using namespace std::chrono;
+            const auto path = std::filesystem::path{ executable }.parent_path() / "resources" / "pricing-calendar.json";
+            const auto managed = PricingCalendar::LoadFromFile(path);
+            const PricingScheduleService schedule{ managed };
+            struct Holiday { unsigned monthNumber, firstDay, lastDay; };
+            constexpr Holiday holidays[] = {
+                { 1, 1, 3 }, { 2, 5, 13 }, { 4, 3, 5 }, { 5, 1, 5 },
+                { 6, 9, 9 }, { 9, 15, 15 }, { 10, 1, 7 }
+            };
+            for (const auto holiday : holidays)
+            {
+                const auto first = sys_days{ date(2027, holiday.monthNumber, holiday.firstDay) };
+                const auto after = sys_days{ date(2027, holiday.monthNumber, holiday.lastDay) } + days{ 1 };
+                tests.Expect(!managed.IsAllDayOffPeak(year_month_day{ first - days{ 1 } })
+                    && !managed.IsAllDayOffPeak(year_month_day{ after }), "2027 holiday boundaries");
+                for (auto day = first; day < after; day += days{ 1 })
+                {
+                    tests.Expect(managed.IsAllDayOffPeak(year_month_day{ day }), "2027 holiday coverage");
+                }
+                auto next = after;
+                while (weekday{ next } == Saturday || weekday{ next } == Sunday) next += days{ 1 };
+                tests.Expect(schedule.GetNextTransition(AtBeijingTime(
+                    year_month_day{ first - days{ 1 } }, 18, 0, 0)).utcInstant ==
+                    AtBeijingTime(year_month_day{ next }, 9, 0, 0).UtcInstant(), "2027 next real peak");
+            }
+        }
 
         const PricingScheduleService fallback{ PricingCalendar{} };
         tests.Expect(

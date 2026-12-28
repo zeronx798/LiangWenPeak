@@ -118,6 +118,8 @@ Toast 不改变这一发布结构。实际发送进程是 Launcher 启动的 unp
 
 Core 中独立的 `PricingCalendar` 负责读取 managed `resources/pricing-calendar.json`，并提供 `IsAllDayOffPeak(date)` 与 `HasCalendarData(year)`。schema version 1 固定声明 `Asia/Shanghai`，按年份保存人工维护、闭区间的 `all_day_off_peak` 日期范围；它只表达全天闲时 override，不保存调休工作日或完整工作日历。1.1.3 payload 包含 2026 年元旦、春节、清明、劳动节、端午、中秋和国庆范围。
 
+日历覆盖 2026、2027 年。2027 年依据国务院办公厅 2026 年 11 月 5 日发布的[国办发明电〔2026〕10号](https://www.gov.cn/zhengce/zhengceku/202611/content_7085102.htm)录入。1 月 31 日、2 月 14 日、5 月 8 日、9 月 26 日、10 月 9 日调休上班，均沿用自然周末全天闲时规则。
+
 Production 从当前 `LiangWenPeak.App.exe` 同级的 `resources/pricing-calendar.json` 加载；tests 通过内存 JSON 或临时 fixture 注入。文件缺失、JSON 损坏、schema 不支持或当前年份没有数据都不会阻止启动：周末仍全天 Valley，普通周一至周五回退到原有两个 Peak 区间，未知年份不猜测节假日。
 
 `PricingScheduleService` 使用 weekly schedule 加 holiday all-day override 计算当前 period、下一次真实 transition 和剩余时间。判断顺序是自然周末、managed holiday、普通工作日区间。服务逐日扫描候选 Peak 边界并比较边界前后真实状态，全天闲时日期直接跳过，不制造伪 transition；例如 2026-09-24 `18:00` 的下一次 Peak 是 09-28 `09:00`，2026-09-30 `18:00` 的下一次 Peak 是 10-08 `09:00`。通知 scheduler 继续只依赖这个统一结果，因此假期内部没有独立复制的 holiday 判断或伪通知。
